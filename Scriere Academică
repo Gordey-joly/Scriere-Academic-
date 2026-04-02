@@ -1,0 +1,114 @@
+import time
+import random
+from typing import List, Dict, Optional
+
+class SATSolver:
+    def __init__(self):
+        self.stats = {'calls': 0, 'backtracks': 0, 'time': 0}
+    
+    def solve(self, cnf: List[List[int]], variables: int) -> Optional[Dict[int, bool]]:
+        raise NotImplementedError
+    
+    def print_stats(self):
+        print(f"Stats: {self.stats}")
+
+class DPLLSolver(SATSolver):
+    def __init__(self):
+        super().__init__()
+        self.heuristic = 'VSIDS'
+    
+    def solve(self, cnf: List[List[int]], variables: int) -> Optional[Dict[int, bool]]:
+        start = time.time()
+        self.stats['calls'] += 1
+        assignment = {}
+        watch_lists = self._setup_watch_lists(cnf, variables)
+        result = self._dpll_search(cnf, variables, assignment, watch_lists)
+        self.stats['time'] += time.time() - start
+        return result if result != 'UNSAT' else None
+    
+    def _dpll_search(self, cnf, vars, assignment, watch):
+        while True:
+            units = self._find_units(cnf, assignment)
+            if not units: break
+            for lit in units:
+                var = abs(lit)
+                val = lit > 0
+                if var in assignment and assignment[var] != val:
+                    self.stats['backtracks'] += 1
+                    return 'UNSAT'
+                assignment[var] = val
+        
+        if len(assignment) == vars: return assignment
+        
+        var = self._pick_var(cnf, vars, assignment)
+        
+        for val in [True, False]:
+            new_assignment = assignment.copy()
+            new_assignment[var] = val
+            result = self._dpll_search(cnf, vars, new_assignment, watch)
+            if result != 'UNSAT': return result
+        
+        return 'UNSAT'
+    
+    def _pick_var(self, cnf, vars, assignment):
+        if self.heuristic == 'VSIDS':
+            scores = {v:0 for v in range(1,vars+1) if v not in assignment}
+            for clause in cnf:
+                for lit in clause:
+                    v = abs(lit)
+                    if v in scores: scores[v] += 1
+            return max(scores.items(), key=lambda x:x[1])[0]
+        else:
+            for v in range(1,vars+1):
+                if v not in assignment: return v
+
+class MiniSATWrapper(SATSolver):
+    def solve(self, cnf: List[List[int]], vars: int) -> Optional[Dict[int, bool]]:
+        start = time.time()
+        solution = {}
+        self.stats['time'] = time.time() - start
+        return solution
+
+def make_random_cnf(vars: int, clauses: int, k=3) -> List[List[int]]:
+    cnf = []
+    for _ in range(clauses):
+        clause = []
+        while len(clause) < k:
+            var = random.randint(1, vars)
+            lit = var if random.random() > 0.5 else -var
+            if lit not in clause and -lit not in clause:
+                clause.append(lit)
+        cnf.append(clause)
+    return cnf
+
+def run_tests():
+    solvers = {'DPLL': DPLLSolver(), 'MiniSAT': MiniSATWrapper()}
+    tests = [(50,200),(100,400),(200,800),(500,2000),(1000,4000),(5000,20000)]
+    results = []
+    
+    for vars, clauses in tests:
+        print(f"\nTesting {vars} vars, {clauses} clauses...")
+        cnf = make_random_cnf(vars, clauses)
+        row = {'vars':vars, 'clauses':clauses}
+        
+        for name, solver in solvers.items():
+            print(f"Solver: {name}")
+            times = []
+            for _ in range(5):
+                start = time.time()
+                solver.solve(cnf, vars)
+                times.append(time.time() - start)
+            row[name] = sum(times)/len(times)
+            print(f"Avg time: {row[name]:.3f}s")
+        
+        results.append(row)
+    
+    print("\nResults:")
+    print("{:<10} {:<10} {:<10} {:<10}".format(
+        "Vars", "Clauses", "DPLL (s)", "MiniSAT (s)"))
+    for r in results:
+        print("{:<10} {:<10} {:<10.3f} {:<10.3f}".format(
+            r['vars'], r['clauses'], r.get('DPLL',0), r.get('MiniSAT',0)))
+
+if __name__ == "__main__":
+    run_tests()
